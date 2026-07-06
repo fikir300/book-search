@@ -1,28 +1,17 @@
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-import './App.css';
-import SearchPage from './SearchPage';
-import ViewBookPage from "./ViewBookPage";
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import SearchBooks from './SearchBooks'; // Import the new file here
 
 function App() {
   return (
     <Router>
       <Routes>
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/view/:book_index" element={<ViewBookPage />} />
-        <Route
-          path="/"
-          element={
-            <div className="App">
-              <header className="App-header">
-                <p>Welcome to the Bookaneers!</p>
-                <a href="/search" className="App-link">Go to Search</a>
-              </header>
-            </div>
-          }
-        />
+        {/* Now the element is just the component tag */}
+        <Route path="/" element={<SearchBooks />} />
+        <Route path="/search" element={<SearchBooks />} />
       </Routes>
     </Router>
-  )
+  );
 }
 
 export default App;

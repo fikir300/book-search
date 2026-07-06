@@ -1,72 +1,70 @@
-import psycopg2
-from fastapi import FastAPI, Query
-from fastapi.middleware.cors import CORSMiddleware
-import psycopg2
-import pandas as pd
+"""
+Main API module for the Bookaneers E-Commerce platform.
+Handles book searching and detailed book retrieval.
+"""
 import logging
-import sys
+import psycopg2
+from fastapi import FastAPI, Query, HTTPException
 
 app = FastAPI()
 
+# Setup basic logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Database configuration - In a real app, use environment variables
+# Example: DB_URL = os.getenv("DATABASE_URL")
+DB_CONFIG = {
+    "dbname": "default_database",
+    "user": "username",
+    "password": "password",
+    "host": "db",
+    "port": "5432"
+}
 
-@app.get('/search')
-def search_books(query: str = Query(..., min_length=1)):
-    # Connect to an existing database
-    conn = psycopg2.connect("dbname=default_database user=username password=password host=db port=5432")
-    cur = conn.cursor()
-    
-    cur.execute('SELECT index, book_name, author FROM books WHERE LOWER(book_name) LIKE %s', ("%{}%".format(query.lower()),))
-    columns = list(cur.description)
-    result = cur.fetchmany(size=5)
-    # transform result
-
-    # make dict
-    results = []
-    for row in result:
-        row_dict = {}
-        for i, col in enumerate(columns):
-            row_dict[col.name] = row[i]
-        results.append(row_dict)
-
-    return results
-
-@app.get("/view_book")
-def view_book(query: int = Query(...)):
-    # Connect to an existing database
-    conn = psycopg2.connect("dbname=default_database user=username password=password host=db port=5432")
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM books WHERE index = %s', (query,))
-    columns = list(cur.description)
-    result = cur.fetchone()
-
-    # transform result
-    results = {
-        'index': result[0],
-        'publishing_year': result[1],
-        'book_name': result[2], 
-        'author': result[3],
-        'language_code': result[4],
-        'author_rating': result[5],
-        'book_average_rating': result[6],
-        'book_ratings_count': result[7],
-        'genre': result[8],
-        'gross_sales': result[9],
-        'publisher_revenue': result[10],
-        'sale_price': result[11],
-        'sales_rank': result[12],
-        'publisher': result[13],
-        'units_sold': result[14]}
-
-    return results
+def get_db_connection():
+    """Helper to create a database connection."""
+    return psycopg2.connect(**DB_CONFIG)
 
 @app.get("/")
 def root():
-    return {"message": " from FastAPI!"}
+    """Root endpoint for health checks."""
+    return {"message": "FastAPI is running!"}
+
+@app.get("/search")
+def search_books(query: str = Query(..., min_length=1)):
+    """
+    Search for books in the database.
+    """
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                # Use ILIKE for case-insensitive search
+                sql = "SELECT * FROM books WHERE book_name ILIKE %s OR author ILIKE %s LIMIT 10"
+                cur.execute(sql, (f"%{query}%", f"%{query}%"))
+                columns = [desc[0] for desc in cur.description]
+                results = [dict(zip(columns, row)) for row in cur.fetchall()]
+                return {"results": results}
+    except Exception as e:
+        logger.error("Search error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from e
+
+@app.get("/view_book")
+def view_book(book_id: int = Query(..., alias="query")):
+    """
+    Fetch details for a single book by its index/ID.
+    """
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute('SELECT * FROM books WHERE index = %s', (book_id,))
+                result = cur.fetchone()
+
+                if not result:
+                    raise HTTPException(status_code=404, detail="Book not found")
+
+                columns = [desc[0] for desc in cur.description]
+                return dict(zip(columns, result))
+    except psycopg2.Error as e:
+        logger.error("Database error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Database connection failed") from e
